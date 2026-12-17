@@ -1,0 +1,35 @@
+# 注意：name 与 author 发布后请保持稳定，二者共同构成插件 ID（author/name）。
+name: astrbot_plugin_chiral_carbon
+author: DustyNora
+version: "0.1.0"
+desc: |
+  🧪 手性碳入群验证：用有机化学知识守护你的群聊。
+  新成员入群时发送分子结构图，要求在限时内找出含手性碳原子的区域，
+  答错次数用完或超时可自动踢出；默认本地生成题目，可选配置远程 API。
+  QQ 官方机器人平台支持区域点选按钮作答（inline keyboard）。
+  支持管理员 chiral test 测试指令（不踢人、不计统计）。
+  另附带 chiral smiles 命令，可离线分析 SMILES 的手性碳与 R/S 构型。
+
+display_name: Chiral carbon verification
+short_desc: 手性碳入群验证：发分子图答题守护群聊，答错/超时自动踢人。
+category: entertainment
+tags:
+  - chemistry
+  - chiral
+  - verification
+  - captcha
+  - qq
+social_link: https://github.com/DustyNora
+support_platforms:
+  - aiocqhttp
+  - qq_official
+  - qq_official_webhook
+  - telegram
+  - discord
+astrbot_version: ">=4.16,<5"
+
+views:
+  - name: dashboard
+    target: plugin_page
+    title: 验证监控面板
+    description: 运行日志（进行中会话 / 群组统计 / 最近记录）与全局配置

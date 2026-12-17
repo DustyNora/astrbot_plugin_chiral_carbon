@@ -1,0 +1,10 @@
+# 插件运行必需依赖。
+# aiohttp 用于异步请求手性碳验证 API（遵循 AstrBot 开发规范：不使用 requests）。
+aiohttp>=3.8.0
+
+# 可选依赖：RDKit + Pillow 用于离线手性分析（chiral smiles）、本地随机出题
+# （questionSource=local/auto 时渲染分子结构图 + 区域网格）。
+# 不安装时插件核心功能完全正常：题源自动降级为远程 API 或数学题。
+# 如需启用，请取消下面两行的注释：
+# rdkit>=2023.9.1
+# pillow>=10.0.0

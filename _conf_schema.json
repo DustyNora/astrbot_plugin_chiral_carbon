@@ -1,0 +1,182 @@
+{
+  "groupPermissionMode": {
+    "description": "群聊权限模式（含全局停用）",
+    "type": "string",
+    "default": "none",
+    "options": ["none", "whitelist", "blacklist", "disabled"],
+    "labels": ["所有群", "仅白名单群", "黑名单群除外", "全局停用"],
+    "subtitles": ["所有群均可触发验证", "仅允许列表中的群触发验证", "屏蔽列表中的群，其余群可用", "关闭验证，所有群都不再触发"],
+    "hint": "第一道门槛：先决定哪些群可用，再检查分群开关；选「全局停用」即关闭全局验证。列表可填完整 UMO 或只填群号/group_openid。"
+  },
+  "groupList": {
+    "description": "群组白/黑名单列表",
+    "type": "list",
+    "default": [],
+    "_special": "umo",
+    "hint": "填写完整会话 UMO（如 onebot:GroupMessage:123456）或群号。QQ 官方机器人使用 group_openid，优先用 /sid 获取完整 UMO。"
+  },
+  "carbonApiUrl": {
+    "description": "🌐 手性碳验证 API 地址（可选，留空不启用）",
+    "type": "string",
+    "default": "",
+    "hint": "本地题源为默认方案，无需配置；仅当题源选择 api/auto 且填写了地址时才请求远程 API。支持分群用 chiral api 单独设置"
+  },
+  "apiTimeout": {
+    "description": "⏱️ API 请求超时时间（毫秒）",
+    "type": "int",
+    "default": 10000,
+    "hint": "仅远程题源生效，范围 1000 ~ 60000"
+  },
+  "questionSource": {
+    "description": "🧬 手性碳题源",
+    "type": "string",
+    "default": "local",
+    "hint": "local=本地随机生成（默认，需 rdkit+pillow）；auto=有 API 地址时远程优先，失败改用本地；api=仅远程。支持分群用 chiral source 单独设置"
+  },
+  "localChiralCount": {
+    "description": "🔢 手性碳区域数量（本地题源）",
+    "type": "string",
+    "default": "",
+    "hint": "留空=随机；固定数量填数字（1~6）；区间填 2-4（每题随机取值）；题库已含 6 手性碳分子"
+  },
+  "verifyTimeout": {
+    "description": "⏳ 验证超时时间（秒）",
+    "type": "int",
+    "default": 120,
+    "hint": "范围 30 ~ 600，建议 120 以上"
+  },
+  "maxAttempts": {
+    "description": "🔢 最大尝试次数",
+    "type": "int",
+    "default": 3,
+    "hint": "答错次数用完后踢出，范围 1 ~ 10"
+  },
+  "recallWrongAnswer": {
+    "description": "🗑️ 是否撤回错误回答",
+    "type": "bool",
+    "default": true
+  },
+  "reminderBeforeTimeout": {
+    "description": "🔔 超时前提醒时间（秒）",
+    "type": "int",
+    "default": 60,
+    "hint": "0 为不提醒，范围 0 ~ 300"
+  },
+  "masterAccounts": {
+    "description": "👑 主人账号列表（自动绕过验证）",
+    "type": "list",
+    "default": [],
+    "hint": "每项为字符串：QQ 号，或 平台:QQ 号（如 123456 或 aiocqhttp:123456）；仅填 QQ 号则匹配所有平台"
+  },
+  "verifyPassText": {
+    "description": "✅ 验证通过文案",
+    "type": "string",
+    "default": "验证通过，欢迎加入本群~"
+  },
+  "verifyFailText": {
+    "description": "❌ 验证失败文案",
+    "type": "string",
+    "default": "验证失败，你错太多次啦！"
+  },
+  "verifyTimeoutText": {
+    "description": "⏰ 验证超时文案",
+    "type": "string",
+    "default": "验证超时啦！请重新申请入群~"
+  },
+  "mathPrompt": {
+    "description": "🔢 数学验证提示",
+    "type": "text",
+    "default": "请在 {timeout} 秒内发送 {expression} 的计算结果~",
+    "hint": "可用变量：{timeout}、{expression}"
+  },
+  "carbonPrompt": {
+    "description": "🧪 手性碳验证提示",
+    "type": "text",
+    "default": "上图中有一块或多块区域含有手性碳原子\n为了加入本群，你需要在 {timeout} 秒内正确找出{modeHint}\n回答时，直接发送区域代号即可，多个区域用空格或逗号隔开\n提示：本图共有 {regionCount} 块手性碳区域~",
+    "hint": "可用变量：{timeout}、{modeHint}、{regionCount}"
+  },
+  "wrongAnswerText": {
+    "description": "💬 答错文案",
+    "type": "string",
+    "default": "回答错了呢，你还有 {remaining} 次机会，再试试看？",
+    "hint": "可用变量：{remaining}"
+  },
+  "welcomeText": {
+    "description": "👋 验证欢迎语",
+    "type": "string",
+    "default": "欢迎加入本群，本群已开启验证",
+    "hint": "发题时 @新成员 后的第一行；测试模式不显示"
+  },
+  "timeoutReminder": {
+    "description": "🔔 超时前提醒文案",
+    "type": "string",
+    "default": "小朋友，你还有 {seconds} 秒的时间完成验证噢~",
+    "hint": "可用变量：{seconds}"
+  },
+  "memberLeftText": {
+    "description": "🏃 成员退群文案",
+    "type": "string",
+    "default": "害，怎么跑路了",
+    "hint": "留空则不回复"
+  },
+  "bypassText": {
+    "description": "🛡️ 绕过验证文案",
+    "type": "string",
+    "default": "已绕过验证，欢迎加入本群~"
+  },
+  "sendButtons": {
+    "description": "🔘 手性碳题发送区域按钮（QQ 官方机器人）",
+    "type": "bool",
+    "default": true,
+    "hint": "仅 qq_official / qq_official_webhook 平台生效，点击按钮即可作答；其他平台仍为文字作答"
+  },
+  "penaltyMode": {
+    "description": "👢 验证失败/超时惩罚模式",
+    "type": "string",
+    "options": ["kick", "ban", "none"],
+    "default": "kick",
+    "hint": "kick=移出群；ban=禁言（天数见 banDays，QQ 官方平台最大 30 天）；none=不处理。QQ 官方平台踢人需在管理端/群主开启\"移除群成员\"权限，禁言需机器人有群管理员身份"
+  },
+  "banDays": {
+    "description": "⏱️ 禁言天数（ban 模式）",
+    "type": "int",
+    "default": 30,
+    "hint": "范围 1 ~ 30（QQ 官方平台最大禁言 30 天），仅 ban 模式生效"
+  },
+  "muteDuringVerify": {
+    "description": "🔇 验证期间禁言",
+    "type": "bool",
+    "default": true,
+    "hint": "发起验证时立即禁言新成员（至验证截止时刻），验证通过或被管理员绕过后自动解除；测试会话不禁言"
+  },
+  "markdownImageWidth": {
+    "description": "📝 Markdown 嵌图宽度（px）",
+    "type": "int",
+    "default": 340,
+    "hint": "题目图在消息中的显示宽度"
+  },
+  "markdownImageHeight": {
+    "description": "📝 Markdown 嵌图高度（px）",
+    "type": "int",
+    "default": 340,
+    "hint": "题目图在消息中的显示高度"
+  },
+  "sendAt": {
+    "description": "📩 验证消息 @ 用户",
+    "type": "bool",
+    "default": true,
+    "hint": "QQ 官方平台以 markdown 标签 @，在 markdown 消息中渲染为真实 @；若机器人无 markdown 权限可能显示为标签文本，可关闭"
+  },
+  "buttonGridCols": {
+    "description": "🔘 按钮网格列代号",
+    "type": "string",
+    "default": "ABCDE",
+    "hint": "题目图上的列代号（从左到右），与验证图网格一致"
+  },
+  "buttonGridRows": {
+    "description": "🔘 按钮网格行数",
+    "type": "int",
+    "default": 3,
+    "hint": "题目图上的行数（如网格为 A1~E3 则填 3）"
+  }
+}

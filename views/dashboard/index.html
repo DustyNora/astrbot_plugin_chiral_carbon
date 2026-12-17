@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>验证监控面板</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- 液态玻璃背景光斑 -->
+  <div class="bg-layer" aria-hidden="true">
+    <div class="blob blob-blue"></div>
+    <div class="blob blob-purple"></div>
+    <div class="blob blob-teal"></div>
+    <div class="blob blob-sunset"></div>
+    <div class="bg-grid"></div>
+  </div>
+
+  <!-- 顶栏 -->
+  <header class="topbar glass-strong">
+    <div class="topbar-left">
+      <div class="app-icon">🧪</div>
+      <div>
+        <h1 class="large-title">验证监控面板</h1>
+        <p class="subtitle">手性碳入群验证 · Chiral carbon verification</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="plugin-status" class="pill pill-gray">加载中…</span>
+      <button id="refresh-btn" class="icon-btn" title="立即刷新" aria-label="立即刷新">↻</button>
+    </div>
+  </header>
+
+  <main class="content">
+    <!-- 总览统计 -->
+    <section id="stat-grid" class="stat-grid" aria-label="总览统计">
+      <!-- 由 app.js 渲染 -->
+    </section>
+
+    <!-- 运行环境 -->
+    <section class="glass card" aria-label="运行环境">
+      <div class="card-head">
+        <h2 class="section-title">运行环境</h2>
+        <span id="env-status" class="pill pill-gray">检查中…</span>
+      </div>
+      <div id="env-list" class="env-list">
+        <div class="empty">正在检查依赖…</div>
+      </div>
+    </section>
+
+    <!-- 控制台：全局配置与操作 -->
+    <section class="glass card" aria-label="控制台">
+      <div class="card-head">
+        <h2 class="section-title">控制台</h2>
+        <span id="cfg-status" class="pill pill-gray">同步中…</span>
+      </div>
+      <div class="ctrl-grid">
+        <label class="ctrl">
+          <span class="ctrl-label">🔐 群聊权限模式</span>
+          <select id="cfg-groupPermissionMode" class="text-input">
+            <option value="none">所有群都可以</option>
+            <option value="whitelist">仅允许白名单群</option>
+            <option value="blacklist">屏蔽黑名单群</option>
+            <option value="disabled">全局停用（不触发验证）</option>
+          </select>
+        </label>
+        <label class="ctrl ctrl-wide">
+          <span class="ctrl-label">📋 群组白/黑名单列表</span>
+          <textarea id="cfg-groupList" class="text-input list-textarea" rows="3" placeholder="每行一个群号 / group_openid / 完整 UMO"></textarea>
+          <span class="ctrl-hint">完整 UMO 精确匹配；也可只填群号。QQ 官方机器人请优先填 /sid 获取的完整 UMO。</span>
+        </label>
+        <div class="ctrl">
+          <span class="ctrl-label">🧬 手性碳题源</span>
+          <div class="seg" id="cfg-questionSource">
+            <button type="button" data-v="local">本地</button>
+            <button type="button" data-v="auto">自动</button>
+            <button type="button" data-v="api">API</button>
+          </div>
+        </div>
+        <label class="ctrl">
+          <span class="ctrl-label">🔢 手性碳区域数量（本地）</span>
+          <input
+            type="text"
+            id="cfg-localChiralCount"
+            class="text-input"
+            placeholder="留空随机 / 2 / 2-4"
+          />
+        </label>
+        <label class="ctrl">
+          <span class="ctrl-label">⏳ 验证限时（秒）</span>
+          <input type="number" id="cfg-verifyTimeout" class="text-input" min="30" max="600" />
+        </label>
+        <label class="ctrl">
+          <span class="ctrl-label">🔢 最大尝试次数</span>
+          <input type="number" id="cfg-maxAttempts" class="text-input" min="1" max="10" />
+        </label>
+        <label class="ctrl">
+          <span class="ctrl-label">👢 失败/超时惩罚</span>
+          <select id="cfg-penaltyMode" class="text-input">
+            <option value="kick">移出群</option>
+            <option value="ban">禁言</option>
+            <option value="none">不处理</option>
+          </select>
+        </label>
+        <label class="ctrl">
+          <span class="ctrl-label">⏱️ 禁言天数（1~30）</span>
+          <input type="number" id="cfg-banDays" class="text-input" min="1" max="30" />
+        </label>
+        <label class="ctrl switch-row">
+          <span class="ctrl-label">🔇 验证期间禁言</span>
+          <input type="checkbox" id="cfg-muteDuringVerify" class="switch" />
+        </label>
+        <label class="ctrl switch-row">
+          <span class="ctrl-label">🗑️ 撤回错误答案</span>
+          <input type="checkbox" id="cfg-recallWrongAnswer" class="switch" />
+        </label>
+        <label class="ctrl switch-row">
+          <span class="ctrl-label">⌨️ 区域按钮</span>
+          <input type="checkbox" id="cfg-sendButtons" class="switch" />
+        </label>
+        <label class="ctrl switch-row">
+          <span class="ctrl-label">📣 @新成员</span>
+          <input type="checkbox" id="cfg-sendAt" class="switch" />
+        </label>
+        <label class="ctrl ctrl-wide">
+          <span class="ctrl-label">🌐 手性碳 API 地址（可选）</span>
+          <input type="text" id="cfg-carbonApiUrl" class="text-input" placeholder="留空即不启用远程 API" />
+        </label>
+      </div>
+      <div class="ctrl-actions">
+        <button id="cfg-save" class="btn btn-primary">保存设置</button>
+        <span id="cfg-hint" class="ctrl-hint"></span>
+      </div>
+    </section>
+
+    <!-- 运行日志：进行中会话 / 群配置与统计 / 最近验证记录 -->
+    <section class="glass card" aria-label="运行日志">
+      <div class="card-head">
+        <h2 class="section-title">运行日志</h2>
+        <div class="seg log-tabs" id="log-tabs" role="tablist">
+          <button type="button" class="active" data-log-tab="sessions" role="tab">
+            进行中<span id="session-count" class="tab-badge">0</span>
+          </button>
+          <button type="button" data-log-tab="groups" role="tab">
+            群组<span id="group-count" class="tab-badge">0</span>
+          </button>
+          <button type="button" data-log-tab="recent" role="tab">记录</button>
+        </div>
+      </div>
+      <div class="log-views">
+        <div id="sessions" class="list" data-log-view="sessions"></div>
+        <div class="group-log-view" data-log-view="groups" hidden>
+          <div class="group-add-wrap">
+            <div class="group-add">
+              <input id="group-add-input" type="text" class="text-input" placeholder="输入群号 / group_openid / 完整 UMO" aria-label="群号或 UMO" />
+              <button id="group-add-btn" class="btn btn-primary">添加分群</button>
+            </div>
+            <div class="ctrl-hint">添加后默认启用；已添加分群可在下方单独关闭。该开关与全局白/黑名单分别生效。</div>
+          </div>
+          <div id="groups" class="list"></div>
+        </div>
+        <div id="recent" class="list" data-log-view="recent" hidden></div>
+      </div>
+    </section>
+
+    <p id="meta" class="meta"></p>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
