@@ -75,7 +75,8 @@ def refresh_localgen() -> None:
 
 async def install_packages(names: list[str]) -> dict:
     """用当前解释器的 pip 安装依赖（白名单校验），返回 {ok, installed, output}。"""
-    packages = [n.strip().lower() for n in names or [] if n.strip().lower() in _INSTALLABLE]
+    requested = [n.strip().lower() for n in names or []]
+    packages = list(dict.fromkeys(n for n in requested if n in _INSTALLABLE))
     if not packages:
         return {"ok": False, "installed": [], "output": "无合法的安装目标（仅支持 rdkit/pillow/aiohttp）"}
 
@@ -93,6 +94,7 @@ async def install_packages(names: list[str]) -> dict:
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=_INSTALL_TIMEOUT_S)
     except asyncio.TimeoutError:
         proc.kill()
+        await proc.wait()
         return {"ok": False, "installed": [], "output": f"安装超时（>{_INSTALL_TIMEOUT_S}s），请手动在 AstrBot 环境执行：pip install {' '.join(packages)}"}
 
     output = (stdout or b"").decode("utf-8", errors="replace").strip()

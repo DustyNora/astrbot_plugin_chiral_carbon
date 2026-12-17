@@ -56,10 +56,17 @@ def _parse_response(payload: dict) -> Optional[CarbonQuestion]:
     if not base64_str:
         return None
 
-    return CarbonQuestion(
-        base64=base64_str,
-        regions=[str(r).strip().upper() for r in regions if str(r).strip()],
-    )
+    normalized: List[str] = []
+    for item in regions:
+        if item is None:
+            continue
+        code = str(item).strip().upper()
+        if code:
+            normalized.append(code)
+    if not normalized:
+        return None
+
+    return CarbonQuestion(base64=base64_str, regions=normalized)
 
 
 async def fetch_carbon_question(

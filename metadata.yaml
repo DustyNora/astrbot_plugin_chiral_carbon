@@ -1,7 +1,7 @@
 # 注意：name 与 author 发布后请保持稳定，二者共同构成插件 ID（author/name）。
 name: astrbot_plugin_chiral_carbon
 author: DustyNora
-version: "0.1.0"
+version: "0.1.1"
 desc: |
   🧪 手性碳入群验证：用有机化学知识守护你的群聊。
   新成员入群时发送分子结构图，要求在限时内找出含手性碳原子的区域，

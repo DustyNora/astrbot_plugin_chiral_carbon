@@ -79,7 +79,7 @@ except ImportError:  # pragma: no cover
 
 # 插件名与版本（用于 Web API 路由前缀与监控面板展示）
 PLUGIN_NAME = "astrbot_plugin_chiral_carbon"
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.1.1"
 
 # 插件数据目录（遵循 AstrBot 规范：持久化数据存于 data 目录）
 PLUGIN_DATA_DIR = os.path.join("data", "plugin_data", PLUGIN_NAME)
@@ -227,41 +227,44 @@ class ChiralCarbonVerification(Star):
 
     # ================= 监控面板 Web API =================
 
-    async def _cancel_group_sessions(self, group_id: str) -> int:
-        """取消指定群的所有验证会话；解除插件在验证期间设置的禁言。"""
-        cancelled = 0
-        for item in self.verifier.snapshot_sessions():
-            if str(item.get("group_id", "")) != str(group_id):
-                continue
-            uid = str(item.get("user_id", ""))
-            session = self.verifier.get_session(group_id, uid)
-            if session is None:
-                continue
-            if self.verifier.cancel_session(group_id, uid):
-                cancelled += 1
-                if not getattr(session, "is_test", False):
-                    await self._unmute_session_user(session)
-        return cancelled
+    async def _cancel_sessions_matching(self, should_cancel) -> int:
+        """取消匹配的验证会话，并解除插件在验证期间设置的禁言。
 
-    async def _cancel_disallowed_sessions(self) -> int:
-        """按当前全局/分群开关和白黑名单清理不再允许的进行中会话。"""
+        should_cancel(gid, snapshot, session) -> bool
+        """
         cancelled = 0
         for item in self.verifier.snapshot_sessions():
             gid = str(item.get("group_id", ""))
             uid = str(item.get("user_id", ""))
             session = self.verifier.get_session(gid, uid)
-            if session is None:
+            if session is None or not should_cancel(gid, item, session):
                 continue
+            if self.verifier.cancel_session(gid, uid):
+                cancelled += 1
+                if not getattr(session, "is_test", False):
+                    await self._unmute_session_user(session)
+        return cancelled
+
+    async def _cancel_group_sessions(self, group_id: str) -> int:
+        """取消指定群的所有验证会话；解除插件在验证期间设置的禁言。"""
+        target = str(group_id)
+        return await self._cancel_sessions_matching(
+            lambda gid, _item, _session: gid == target
+        )
+
+    async def _cancel_disallowed_sessions(self) -> int:
+        """按当前全局/分群开关和白黑名单清理不再允许的进行中会话。"""
+
+        def is_disallowed(gid: str, item: dict, _session) -> bool:
             group_cfg = self.storage.get_group_config(gid)
             allowed = (
                 self._verification_enabled()
                 and bool(group_cfg.get("enabled", True))
                 and self._group_permission_allowed(gid, str(item.get("umo", "")))
             )
-            if not allowed and self.verifier.cancel_session(gid, uid):
-                cancelled += 1
-                if not getattr(session, "is_test", False):
-                    await self._unmute_session_user(session)
+            return not allowed
+
+        cancelled = await self._cancel_sessions_matching(is_disallowed)
         if cancelled:
             logger.info("[chiral] 权限范围变更，已取消 %d 个不再允许的验证会话", cancelled)
         return cancelled
@@ -271,14 +274,17 @@ class ChiralCarbonVerification(Star):
         records = self.storage.get_records()
         sessions = self.verifier.snapshot_sessions()
 
-        # 群配置 + 各群统计（合并出现过的群，避免漏掉只有记录没有配置的群）
+        # 群配置 + 各群统计（一次读盘、一次聚合，避免逐群重复读取记录文件）
+        overview = self.storage.aggregate_stats(records)
         group_configs = self.storage.all_group_configs()
         group_ids = set(group_configs.keys())
         group_ids.update(self._listed_group_ids())
+        records_by_group: dict = {}
         for r in records:
             gid = str(r.get("group_id", ""))
             if gid:
                 group_ids.add(gid)
+                records_by_group.setdefault(gid, []).append(r)
         for s in sessions:
             gid = str(s.get("group_id", ""))
             if gid:
@@ -295,7 +301,7 @@ class ChiralCarbonVerification(Star):
                     "showHint": bool(cfg.get("showHint", True)),
                     "questionSource": str(cfg.get("questionSource", "") or ""),
                     "carbonApiUrl": str(cfg.get("carbonApiUrl", "") or ""),
-                    "stats": self.storage.get_group_stats(gid),
+                    "stats": self.storage.aggregate_stats(records_by_group.get(gid, [])),
                 }
             )
 
@@ -321,7 +327,7 @@ class ChiralCarbonVerification(Star):
                 k: self.settings.get(k, DEFAULT_SETTINGS.get(k))
                 for k in _WEBUI_SETTINGS
             },
-            "overview": self.storage.aggregate_stats(records),
+            "overview": overview,
             "active_sessions": len(sessions),
             "group_count": len(groups),
             "groups": groups,
@@ -2077,13 +2083,8 @@ class ChiralCarbonVerification(Star):
 
     def _listed_group_ids(self) -> List[str]:
         """供运行日志展示：从群列表中提取可识别的群 ID。"""
-        return list(
-            dict.fromkeys(
-                self._umo_group_id(item)
-                for item in self._group_list_entries()
-                if self._umo_group_id(item)
-            )
-        )
+        ids = (self._umo_group_id(item) for item in self._group_list_entries())
+        return list(dict.fromkeys(gid for gid in ids if gid))
 
     def _verification_enabled(self) -> bool:
         """全局是否启用验证（与群聊权限模式合并：disabled 表示停用）。"""

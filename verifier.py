@@ -13,8 +13,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import os
 import random
 import re
+import tempfile
 import time
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Dict, List, Optional, Tuple
@@ -149,6 +153,24 @@ class Verifier:
     def session_key(group_id: str, user_id: str) -> Tuple[str, str]:
         return (str(group_id), str(user_id))
 
+    @staticmethod
+    def question_image_path(group_id: str, user_id: str) -> str:
+        """生成题目图片路径：按群 + 用户隔离，避免跨群同号覆盖。"""
+        digest = hashlib.sha1(
+            f"{group_id}:{user_id}".encode("utf-8", errors="replace")
+        ).hexdigest()[:12]
+        return os.path.join(tempfile.gettempdir(), f"chiral_q_{os.getpid()}_{digest}.png")
+
+    def _verify_timeout_seconds(self) -> int:
+        """读取并保护验证超时配置，避免 0/负数导致会话立即过期。"""
+        value = self._settings.get("verifyTimeout", 120)
+        if value is None:
+            return 120
+        try:
+            return max(1, int(value))
+        except (TypeError, ValueError):
+            return 120
+
     # ---------- 查询 ----------
 
     def get_session(self, group_id: str, user_id: str) -> Optional[VerifySession]:
@@ -275,15 +297,9 @@ class Verifier:
             # 题源失败不消耗次数（退还本次换题消耗）
             session.attempts -= 1
             return None
-        import base64
-        import os
-        import tempfile
-
         img_path = getattr(session, "image_path", None)
         if not img_path or not os.path.exists(img_path):
-            img_path = os.path.join(
-                tempfile.gettempdir(), f"chiral_q_{os.getpid()}_{user_id}.png"
-            )
+            img_path = self.question_image_path(group_id, user_id)
         try:
             with open(img_path, "wb") as f:
                 f.write(base64.b64decode(question.base64))
@@ -299,8 +315,8 @@ class Verifier:
             pass
 
         # 重置验证倒计时（并重新调度超时/提醒定时器）
-        timeout_s = int(self._settings.get("verifyTimeout", 120))
-        session.expires_at = time.time() + max(1, timeout_s)
+        timeout_s = self._verify_timeout_seconds()
+        session.expires_at = time.time() + timeout_s
         self._reschedule_timers(session, key)
 
         return CheckResult(
@@ -344,7 +360,7 @@ class Verifier:
 
         cfg = group_config or {"hardMode": False, "showHint": True}
         now = time.time()
-        timeout_s = int(self._settings.get("verifyTimeout", 120))
+        timeout_s = self._verify_timeout_seconds()
         max_attempts = int(self._settings.get("maxAttempts", 3))
 
         session: VerifySession
@@ -355,13 +371,7 @@ class Verifier:
             question = await self._fetch_carbon_question(cfg)
 
         if question is not None:
-            import base64
-            import os
-            import tempfile
-
-            img_path = os.path.join(
-                tempfile.gettempdir(), f"chiral_q_{os.getpid()}_{user_id}.png"
-            )
+            img_path = self.question_image_path(group_id, user_id)
             try:
                 with open(img_path, "wb") as f:
                     f.write(base64.b64decode(question.base64))

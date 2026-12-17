@@ -53,6 +53,7 @@ check("data: 前缀剥离", p2 is not None and p2.base64 == "QUJD")
 check("区域转大写", p2.regions == ["X"])
 check("格式异常返回 None", _parse_response({"foo": 1}) is None)
 check("空 regions 返回 None", _parse_response({"data": {"data": {"base64": "x", "regions": []}}}) is None)
+check("全无效 regions 返回 None", _parse_response({"data": {"base64": "x", "regions": ["", " ", None]}}) is None)
 
 
 # ---------- 2. 存储层 ----------
@@ -133,6 +134,14 @@ async def test_math_flow():
 
 
 asyncio.run(test_math_flow())
+
+# 会话资源隔离与配置保护
+check(
+    "题目图片路径按群隔离",
+    Verifier.question_image_path("123", "u1") != Verifier.question_image_path("456", "u1"),
+)
+_timeout_guard = Verifier(Storage(tmpdir), {"verifyTimeout": 0}, lambda *_: None, lambda *_: None)
+check("验证超时配置下限保护", _timeout_guard._verify_timeout_seconds() == 1)
 
 
 # ---------- 3.5 题源解析：默认本地 + 全局/分群覆盖 ----------

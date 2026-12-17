@@ -51,15 +51,17 @@ def _load_track() -> list:
 def _save_track(items: list) -> None:
     try:
         os.makedirs(os.path.dirname(_TRACK_PATH), exist_ok=True)
-        with open(_TRACK_PATH, "w", encoding="utf-8") as f:
+        tmp_path = _TRACK_PATH + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(items, f, ensure_ascii=False)
+        os.replace(tmp_path, _TRACK_PATH)
     except Exception as e:
         logger.debug("[chiral] 素材记录写入失败：%s", e)
 
 
-async def _delete_material(api, image_id: str) -> None:
+async def _delete_material(client, image_id: str) -> None:
     try:
-        await api._http.request(
+        await client.request(
             Route("DELETE", "/v2/media-images/{image_id}/delete", image_id=image_id)
         )
     except Exception as e:
@@ -72,13 +74,11 @@ async def upload_material_image(bot, image_path: str, keep: int = 20):
     失败时返回 None（调用方降级为普通图片消息）。上传成功后会清理
     最旧的素材（保留最近 keep 个）。
     """
-    api = getattr(bot, "api", None) or bot  # botpy client 或其 api 绑定
-    http_client = getattr(api, "_http", None)
+    http_client = _resolve_http_client(bot)
     if http_client is None:
         logger.warning(
-            "[chiral] 素材上传跳过：未找到 botpy HTTP 客户端（bot=%r，api=%r）",
+            "[chiral] 素材上传跳过：未找到 botpy HTTP 客户端（bot=%r）",
             type(bot).__name__,
-            type(api).__name__,
         )
         return None
 
@@ -151,7 +151,7 @@ async def upload_material_image(bot, image_path: str, keep: int = 20):
             old = items.pop(0)
             old_id = old.get("image_id")
             if old_id:
-                await _delete_material(api, old_id)
+                await _delete_material(http_client, old_id)
         _save_track(items)
 
         logger.info("[chiral] 素材上传成功：%s", url)
