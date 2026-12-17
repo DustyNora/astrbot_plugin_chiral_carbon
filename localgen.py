@@ -23,12 +23,7 @@ import random
 import re
 from typing import Dict, List, Optional, Tuple
 
-try:  # 插件环境用 AstrBot 日志；独立脚本回退为标准 logging
-    from astrbot.api import logger
-except ImportError:  # pragma: no cover
-    import logging
-
-    logger = logging.getLogger("chiral")
+from astrbot.api import logger
 
 try:
     from PIL import Image, ImageDraw, ImageFont

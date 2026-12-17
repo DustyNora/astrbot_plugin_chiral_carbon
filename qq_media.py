@@ -20,12 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 import aiohttp
 
-try:  # 插件环境用 AstrBot 日志；独立测试脚本回退为标准 logging
-    from astrbot.api import logger
-except ImportError:  # pragma: no cover
-    import logging
-
-    logger = logging.getLogger("chiral")
+from astrbot.api import logger
 
 try:
     from botpy.http import Route

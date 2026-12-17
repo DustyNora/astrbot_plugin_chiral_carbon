@@ -10,6 +10,22 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# 插件模块统一从 astrbot.api 获取 logger，离线测试先提供最小导入桩。
+if "astrbot" not in sys.modules:
+    _astrbot_stub = types.ModuleType("astrbot")
+    _astrbot_stub.__path__ = []
+    _api_stub = types.ModuleType("astrbot.api")
+    _api_stub.__path__ = []
+    _api_stub.logger = types.SimpleNamespace(
+        info=lambda *a, **k: None,
+        warning=lambda *a, **k: None,
+        error=lambda *a, **k: None,
+        debug=lambda *a, **k: None,
+    )
+    _astrbot_stub.api = _api_stub
+    sys.modules["astrbot"] = _astrbot_stub
+    sys.modules["astrbot.api"] = _api_stub
+
 from carbon_api import _parse_response, CarbonQuestion
 from storage import Storage
 from verifier import Verifier, build_grid_codes, STATUS_EXPIRED, STATUS_FAILED, STATUS_PASSED
@@ -688,12 +704,10 @@ print("[12] 群聊权限模式与分群启停")
 
 def _install_astrbot_stubs():
     """离线环境无 AstrBot 时提供最小导入桩（仅用于加载 main.py 做逻辑自测）。"""
-    if "astrbot" in sys.modules:
+    if "astrbot.api.message_components" in sys.modules:
         return
-    astrbot_mod = types.ModuleType("astrbot")
-    astrbot_mod.__path__ = []
-    api_mod = types.ModuleType("astrbot.api")
-    api_mod.__path__ = []
+    astrbot_mod = sys.modules["astrbot"]
+    api_mod = sys.modules["astrbot.api"]
     comp_mod = types.ModuleType("astrbot.api.message_components")
     for _name in ("Plain", "At", "Image"):
         setattr(comp_mod, _name, type(_name, (), {"__init__": lambda self, *a, **k: None}))
@@ -1013,6 +1027,18 @@ async def test_group_permissions_and_switches():
 
 
 asyncio.run(test_group_permissions_and_switches())
+
+# ---------- 13. 日志来源约束 ----------
+print("[13] 日志来源约束")
+for _filename in ("main.py", "localgen.py", "qq_media.py"):
+    _src = open(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), _filename),
+        encoding="utf-8",
+    ).read()
+    check(
+        f"{_filename} 仅使用 astrbot.api 日志器",
+        "from astrbot.api import logger" in _src and "import logging" not in _src,
+    )
 
 print()
 print(f"测试结果：{PASS} 通过，{FAIL} 失败")
