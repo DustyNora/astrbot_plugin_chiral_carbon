@@ -15,6 +15,7 @@ import asyncio
 import hashlib
 import json
 import os
+import random
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -288,6 +289,54 @@ async def remove_group_members(bot, group_openid: str, member_openids: list) -> 
             e,
         )
         return False
+
+
+async def send_group_markdown_keyboard(
+    bot,
+    group_openid: str,
+    content: str,
+    keyboard: dict,
+    *,
+    msg_id: str = "",
+    event_id: str = "",
+) -> str:
+    """发送 QQ 官方群 Markdown + 原生键盘消息，返回消息 ID（失败返回空串）。
+
+    AstrBot 便携 Button API 会把按钮权限固定为 type=2（所有人可点），
+    这里直接调用官方发送接口，以便透传 keyboard.action.permission
+    （例如 type=0 + specify_user_ids 指定仅被验证成员可点击）。
+    """
+    client = _resolve_http_client(bot)
+    if client is None:
+        logger.warning("[chiral] 原生键盘消息跳过：未找到 botpy HTTP 客户端")
+        return ""
+    payload: dict = {
+        "msg_type": 2,
+        "markdown": {"content": str(content or "")},
+        "keyboard": keyboard,
+        "msg_seq": random.randint(1, 10000),
+    }
+    if msg_id:
+        payload["msg_id"] = str(msg_id)
+    if event_id:
+        payload["event_id"] = str(event_id)
+    try:
+        ret = await client.request(
+            Route(
+                "POST",
+                "/v2/groups/{group_openid}/messages",
+                group_openid=group_openid,
+            ),
+            json=payload,
+        )
+    except Exception as e:
+        logger.warning(
+            "[chiral] 原生键盘消息发送失败：group=%s err=%s", group_openid, e
+        )
+        return ""
+    if isinstance(ret, dict):
+        return str(ret.get("id") or "")
+    return str(getattr(ret, "id", "") or "")
 
 
 async def recall_group_message(bot, group_openid: str, message_id: str) -> bool:

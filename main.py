@@ -12,6 +12,7 @@
 入群事件依赖 OneBot 的 group_increase 通知，其他平台通常无法触发入群验证。
 """
 
+import json
 import os
 import re
 import time
@@ -31,6 +32,7 @@ try:  # 插件包内相对导入；独立脚本回退为直接导入
         mute_group_member_until,
         recall_group_message,
         remove_group_members,
+        send_group_markdown_keyboard,
         unmute_group_member,
         upload_material_image,
     )
@@ -51,6 +53,7 @@ except ImportError:  # pragma: no cover
         mute_group_member_until,
         recall_group_message,
         remove_group_members,
+        send_group_markdown_keyboard,
         unmute_group_member,
         upload_material_image,
     )
@@ -79,7 +82,7 @@ except ImportError:  # pragma: no cover
 
 # 插件名与版本（用于 Web API 路由前缀与监控面板展示）
 PLUGIN_NAME = "astrbot_plugin_chiral_carbon"
-PLUGIN_VERSION = "0.1.1"
+PLUGIN_VERSION = "0.1.2"
 
 # 插件数据目录（遵循 AstrBot 规范：持久化数据存于 data 目录）
 PLUGIN_DATA_DIR = os.path.join("data", "plugin_data", PLUGIN_NAME)
@@ -185,6 +188,8 @@ class ChiralCarbonVerification(Star):
         self.storage = Storage(PLUGIN_DATA_DIR)
         # 群 → 上次「缺少管理员权限」提示的时间戳（避免每次验证都刷屏）
         self._perm_warn_at: dict = {}
+        # 失效/越权按钮提示节流：(group, user, reason) → 上次提示时间
+        self._button_notice_at: dict = {}
         self.verifier = Verifier(
             storage=self.storage,
             settings=self.settings,
@@ -716,7 +721,7 @@ class ChiralCarbonVerification(Star):
 
         QQ 官方平台常驻 Markdown 嵌图模式：题目图片先上传到平台素材管理，
         得到 qqbot-media:// 引用后嵌入 markdown 文本，与 @（markdown 标签）、
-        按钮键盘一起以 msg_type=2 单条发送——与参考实现效果一致
+        按钮键盘一起以 msg_type=2 单条发送
         （2026/04 起自定义 Markdown 已对所有机器人开放）。
         素材上传失败时降级：文字（含 @）+ 按钮一条、图片单独一条。
         其他平台保持 图片+文字+按钮 单条消息。
@@ -823,11 +828,142 @@ class ChiralCarbonVerification(Star):
                 parts.append(f'<qqbot-at-user id="{qq}" />' if qq else "")
         return self._MD_IMAGE_RE.sub("", "".join(parts)).strip()
 
+    @staticmethod
+    def _qq_button_style(style) -> int:
+        """把按钮样式映射为 QQ 官方键盘的 render_data.style。"""
+        normalized = str(getattr(style, "value", style)).lower()
+        if normalized in ("3", "primary"):
+            return 3
+        if normalized in ("1", "success"):
+            return 1
+        return 0
+
+    @staticmethod
+    def _qq_encode_callback(action_id: str, data) -> str:
+        """编码 QQ 原生键盘的按钮回调数据。
+
+        优先复用 AstrBot 的回调令牌注册表（与便携 Button 下发格式一致）；
+        离线/旧版本环境不可用时回退为 JSON 字符串，插件点击处理兼容解析。
+        """
+        try:
+            from astrbot.core.platform.button_interaction import (
+                encode_button_callback,
+            )
+
+            return encode_button_callback(action_id, data)
+        except Exception:
+            return json.dumps(
+                data if data is not None else {},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+
+    def _build_qq_native_keyboard(self, action_rows, user_id: str):
+        """构造 QQ 官方原生键盘，按钮仅允许被验证成员本人点击。
+
+        action.permission 使用 QQ 原生字段：
+        type=0（指定用户可操作）+ specify_user_ids=[成员 openid]。
+        """
+        rows = []
+        for row in action_rows or []:
+            buttons = []
+            for button in getattr(row, "buttons", None) or []:
+                action = getattr(button, "action", None)
+                if action is None:
+                    continue
+                if (
+                    str(getattr(action, "type", "") or "").lower() == "callback"
+                    or hasattr(action, "data")
+                ):
+                    action_type = 1
+                    action_data = self._qq_encode_callback(
+                        str(getattr(button, "id", "") or ""),
+                        getattr(action, "data", None),
+                    )
+                else:
+                    action_type = 0
+                    action_data = str(getattr(action, "url", "") or "")
+                label = str(getattr(button, "label", "") or "")
+                buttons.append(
+                    {
+                        "id": str(getattr(button, "id", "") or ""),
+                        "render_data": {
+                            "label": label,
+                            "visited_label": label,
+                            "style": self._qq_button_style(
+                                getattr(button, "style", None)
+                            ),
+                        },
+                        "action": {
+                            "type": action_type,
+                            "permission": {
+                                "type": 0,
+                                "specify_user_ids": [str(user_id)],
+                            },
+                            "data": action_data,
+                            "unsupport_tips": "请更新 QQ 客户端后点击按钮",
+                        },
+                    }
+                )
+            if buttons:
+                rows.append({"buttons": buttons})
+        if not rows or len(rows) > 5:
+            return None
+        if any(len(row["buttons"]) > 5 for row in rows):
+            return None
+        return {"content": {"rows": rows}}
+
+    @staticmethod
+    def _qq_markdown_text(chain) -> str:
+        """提取 QQ Markdown 正文（保留嵌图语法，@ 转为官方标签）。"""
+        parts = []
+        for comp in chain or []:
+            if isinstance(comp, Comp.Plain):
+                parts.append(getattr(comp, "text", "") or "")
+            elif isinstance(comp, Comp.At):
+                qq = str(getattr(comp, "qq", "") or "")
+                parts.append(f'<qqbot-at-user id="{qq}" />' if qq else "")
+        return "".join(parts).strip()
+
+    @staticmethod
+    def _qq_reply_target(event) -> dict:
+        """获取 QQ 官方被动回复目标：互动事件用 event_id，其余用 msg_id。"""
+        msg_obj = getattr(event, "message_obj", None)
+        raw = getattr(msg_obj, "raw_message", None)
+        event_id = getattr(raw, "event_id", None) if raw is not None else None
+        if event_id:
+            return {"event_id": str(event_id)}
+        msg_id = getattr(msg_obj, "message_id", "") or ""
+        return {"msg_id": str(msg_id)} if msg_id else {}
+
+    async def _send_qq_native_question(self, event, session, chain, action_rows) -> str:
+        """发送带 QQ 原生权限键盘的题目消息，返回消息 ID（失败返回空串）。"""
+        text = self._qq_markdown_text(chain)
+        if not text:
+            return ""
+        keyboard = self._build_qq_native_keyboard(
+            action_rows, str(getattr(session, "user_id", "") or "")
+        )
+        if not keyboard:
+            return ""
+        target = self._qq_reply_target(event)
+        bot = getattr(session, "bot_ref", None) or getattr(event, "bot", None)
+        return await send_group_markdown_keyboard(
+            bot,
+            str(getattr(session, "group_id", "") or ""),
+            text,
+            keyboard,
+            msg_id=target.get("msg_id", ""),
+            event_id=target.get("event_id", ""),
+        )
+
     async def _send_question_chains(self, event, chains, platform: str = "", session=None):
         """逐条发送题目消息链。
 
         - QQ 官方平台显式标记 use_markdown(True)，确保适配器走 msg_type=2
           （markdown 渲染 @ 与嵌图、按钮键盘生效）
+        - QQ 官方平台带按钮的题目走原生键盘直发，使用 permission.type=0
+          + specify_user_ids 限制仅被验证成员可点击；失败时回退到便携组件发送
         - 单条发送失败不中断其余条目（此前一条抛异常会吞掉后面的消息）
         - 失败条目自动降级为纯文本（use_markdown(False) → msg_type=0）重发一次
         - 传入 session 时挂接消息 ID 捕获（验证成功后撤回题目用）
@@ -836,6 +972,23 @@ class ChiralCarbonVerification(Star):
         if is_qq and session is not None:
             self._attach_send_capture(event, session)
         for i, chain in enumerate(chains):
+            if is_qq and session is not None:
+                action_rows = [
+                    c for c in chain if isinstance(c, Comp.ActionRow)
+                ]
+                if action_rows:
+                    sent_id = await self._send_qq_native_question(
+                        event, session, chain, action_rows
+                    )
+                    if sent_id:
+                        try:
+                            session.sent_message_ids.append(str(sent_id))
+                        except Exception:
+                            pass
+                        continue
+                    logger.warning(
+                        "[chiral] QQ 原生键盘消息发送失败，回退为便携按钮组件"
+                    )
             res = event.chain_result(chain)
             if is_qq:
                 try:
@@ -1326,6 +1479,39 @@ class ChiralCarbonVerification(Star):
 
     # ================= 平台交互回调 =================
 
+    @staticmethod
+    def _button_sender_id(event, interaction) -> str:
+        """尽力从交互事件解析点击者 ID；无法确认时返回空串（保持兼容）。"""
+        for obj in (
+            interaction,
+            getattr(interaction, "resolved", None),
+            getattr(getattr(interaction, "data", None), "resolved", None),
+        ):
+            for attr in (
+                "group_member_openid",
+                "member_openid",
+                "sender_id",
+                "sender",
+                "user_id",
+            ):
+                value = getattr(obj, attr, None)
+                if value:
+                    return str(value)
+        try:
+            value = event.get_sender_id()
+        except Exception:
+            value = None
+        return str(value) if value else ""
+
+    def _should_notify_button(self, group_id: str, user_id: str, reason: str) -> bool:
+        """失效/越权按钮提示节流，避免误点或恶意连点刷屏。"""
+        key = (str(group_id), str(user_id), str(reason))
+        now = time.monotonic()
+        if now - float(self._button_notice_at.get(key, 0)) < 10:
+            return False
+        self._button_notice_at[key] = now
+        return True
+
     @filter.button_action()
     async def on_button_click(self, event: AstrMessageEvent):
         """处理手性碳区域按钮点击（QQ 官方平台 inline keyboard）。
@@ -1346,6 +1532,12 @@ class ChiralCarbonVerification(Star):
 
         action_id = str(getattr(interaction, "action_id", "") or "")
         data = getattr(interaction, "data", None)
+        if isinstance(data, str) and data.startswith("{"):
+            # 原生键盘回退路径：回调数据为 JSON 字符串，这里统一还原为 dict
+            try:
+                data = json.loads(data)
+            except (TypeError, ValueError):
+                data = None
         if not isinstance(data, dict) or not action_id.startswith("chiral:"):
             return
 
@@ -1369,6 +1561,24 @@ class ChiralCarbonVerification(Star):
             if session_for_gate is not None and self.verifier.cancel_session(group_id, user_id):
                 if not getattr(session_for_gate, "is_test", False):
                     await self._unmute_session_user(session_for_gate)
+            event.stop_event()
+            return
+
+        # 点击者校验：QQ 官方事件会把按钮点击者写入 sender，
+        # 只允许被验证成员本人操作，避免他人点选/提交。
+        sender_id = self._button_sender_id(event, interaction)
+        if sender_id and sender_id.casefold() != user_id.casefold():
+            if self._should_notify_button(group_id, user_id, "sender"):
+                yield event.plain_result("只能由正在验证的成员点击这些按钮哦~")
+            event.stop_event()
+            return
+
+        # 令牌校验：每次换题都会更换令牌，旧消息上的按钮立即失效。
+        expected_token = str(getattr(session_for_gate, "button_token", "") or "")
+        button_token = str(data.get("token", "") or "")
+        if expected_token and button_token != expected_token:
+            if self._should_notify_button(group_id, user_id, "token"):
+                yield event.plain_result("按钮已失效，请查看最新题目~")
             event.stop_event()
             return
 
@@ -1492,7 +1702,6 @@ class ChiralCarbonVerification(Star):
             selections.append(code)
         session.button_selections = selections  # type: ignore[attr-defined]
 
-        event.stop_event()
         event.stop_event()
 
     async def _check_result_text(
@@ -1885,6 +2094,7 @@ class ChiralCarbonVerification(Star):
             str(getattr(session, "platform", "") or "")
         ):
             return []
+        token = str(getattr(session, "button_token", "") or "")
         cols = str(self.settings.get("buttonGridCols", "ABCDE"))
         try:
             rows = max(1, int(self.settings.get("buttonGridRows", 3)))
@@ -1901,13 +2111,14 @@ class ChiralCarbonVerification(Star):
             for code in row_codes:
                 buttons.append(
                     Comp.Button(
-                        id=f"chiral:answer:{session.group_id}:{session.user_id}:{code}",
+                        id=f"chiral:answer:{token}:{code}",
                         label=code,
                         action=Comp.Button.CallbackAction(
                             data={
                                 "group_id": str(session.group_id),
                                 "user_id": str(session.user_id),
                                 "code": code,
+                                "token": token,
                             }
                         ),
                         style=Comp.Button.Style.PRIMARY,
@@ -1919,37 +2130,40 @@ class ChiralCarbonVerification(Star):
             Comp.ActionRow(
                 buttons=[
                     Comp.Button(
-                        id=f"chiral:ctrl:{session.group_id}:{session.user_id}:renew",
+                        id=f"chiral:ctrl:{token}:renew",
                         label="🎲 换题",
                         action=Comp.Button.CallbackAction(
                             data={
                                 "group_id": str(session.group_id),
                                 "user_id": str(session.user_id),
                                 "action": "renew",
+                                "token": token,
                             }
                         ),
                         style=Comp.Button.Style.DEFAULT,
                     ),
                     Comp.Button(
-                        id=f"chiral:ctrl:{session.group_id}:{session.user_id}:reset",
+                        id=f"chiral:ctrl:{token}:reset",
                         label="🔄 重置",
                         action=Comp.Button.CallbackAction(
                             data={
                                 "group_id": str(session.group_id),
                                 "user_id": str(session.user_id),
                                 "action": "reset",
+                                "token": token,
                             }
                         ),
                         style=Comp.Button.Style.DEFAULT,
                     ),
                     Comp.Button(
-                        id=f"chiral:ctrl:{session.group_id}:{session.user_id}:submit",
+                        id=f"chiral:ctrl:{token}:submit",
                         label="✅ 提交",
                         action=Comp.Button.CallbackAction(
                             data={
                                 "group_id": str(session.group_id),
                                 "user_id": str(session.user_id),
                                 "action": "submit",
+                                "token": token,
                             }
                         ),
                         # 与区域按钮的 PRIMARY 区分：SUCCESS 映射为

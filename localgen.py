@@ -158,7 +158,7 @@ def _chiral_center_count(smiles: str) -> int:
 
 
 def _render(smiles: str, cols: int, rows: int, size: int) -> Optional[Tuple[str, List[str]]]:
-    """绘制题目图片（严格参考 crystelf API 原题风格）：
+    """绘制题目图片：
     - 画布比例 564:766（竖版，格子为竖长方形）
     - 棋盘灰白底（灰块 RGB 224），(行+列) 为奇数的格子填灰
     - 区域代号：白底灰字 (160)、灰底白字，位于格子左上角
@@ -173,23 +173,23 @@ def _render(smiles: str, cols: int, rows: int, size: int) -> Optional[Tuple[str,
         return None
 
     try:
-        # 严格参考 API 原题：显式画出全部氢原子（AddHs 追加原子，原索引不变），
-        # 去掉立体楔形键（参考图为普通键线），全部原子统一黑色
-        # 注意：使用 RDKit 经典排布——环画成标准正多边形（参考图苯环为正六边形）；
-        # CoordGen 排布会把环画歪，与参考图不符
+        # 显式画出全部氢原子（AddHs 追加原子，原索引不变），
+        # 去掉立体楔形键、使用普通键线，全部原子统一黑色
+        # 使用 RDKit 经典排布——环画成标准正多边形（苯环为正六边形）；
+        # CoordGen 排布会把环画歪，不采用
         from rdkit.Chem import rdmolops, rdDepictor
         from rdkit.Geometry import Point3D
 
         mol = Chem.AddHs(mol)
         rdmolops.RemoveStereochemistry(mol)
 
-        # 画布比例与 API 原题一致（564x766）
+        # 画布比例固定为 564:766
         w = int(size)
         h = int(round(size * 766.0 / 564.0))
         cell_w = w / cols
         cell_h = h / rows
 
-        # 手性碳标注 *（RDKit atomNote，与 API 原题同款：原子旁的小星号）
+        # 手性碳标注 *（RDKit atomNote，原子旁的小星号）
         for idx in chiral_idx:
             mol.GetAtomWithIdx(idx).SetProp("atomNote", "*")
 
@@ -216,11 +216,11 @@ def _render(smiles: str, cols: int, rows: int, size: int) -> Optional[Tuple[str,
         drawer = rdMolDraw2D.MolDraw2DCairo(w, h)
         opts = drawer.drawOptions()
         opts.clearBackground = False  # 背景透明
-        opts.useBWAtomPalette()  # 黑白原子配色（与参考图一致）
+        opts.useBWAtomPalette()  # 黑白原子配色
         opts.bondLineWidth = max(2, round(w / 564 * 3))
         opts.padding = 0.05  # 分子撑满画布
         try:
-            # 星号与原子字号同高、纯黑（与参考图一致）
+            # 星号与原子字号同高、纯黑
             opts.annotationFontScale = 1.0
             opts.setAtomNoteColour((0, 0, 0))
         except Exception:
@@ -229,7 +229,7 @@ def _render(smiles: str, cols: int, rows: int, size: int) -> Optional[Tuple[str,
         drawer.FinishDrawing()
         mol_img = Image.open(io.BytesIO(drawer.GetDrawingText())).convert("RGBA")
 
-        # 棋盘灰白底色（(行+列) 为奇数的格子填灰，与 API 原题一致）
+        # 棋盘灰白底色（(行+列) 为奇数的格子填灰）
         img = Image.new("RGB", (w, h), (255, 255, 255))
         board = ImageDraw.Draw(img)
         for r in range(rows):
@@ -240,12 +240,12 @@ def _render(smiles: str, cols: int, rows: int, size: int) -> Optional[Tuple[str,
                         fill=(224, 224, 224),
                     )
 
-        # 分子透明合成到底图上（代号先画会被分子盖住，参考图同序）
+        # 分子透明合成到底图上（先画代号会被分子盖住）
         img = img.convert("RGBA")
         img.alpha_composite(mol_img)
         img = img.convert("RGB")
 
-        # 区域代号：白底灰字 / 灰底白字，位置与字号按参考图比例（6,8 偏移、字号约格子宽 0.21）
+        # 区域代号：白底灰字 / 灰底白字（6,8 偏移、字号约格子宽 0.21）
         font_code = _load_font(max(12, round(cell_w * 0.21)))
         off_x = round(cell_w * 6.0 / 112.8)
         off_y = round(cell_w * 8.0 / 112.8)

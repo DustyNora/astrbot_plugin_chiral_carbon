@@ -1,6 +1,6 @@
 """手性碳验证 API 客户端。
 
-与参考项目 crystelf-plugin（手性碳入群验证玩法原创者）使用相同的接口契约：
+接口契约：
 
     POST {carbonApiUrl}/captcha/chiralCarbon/getChiralCarbonCaptcha
     body: {"answer": true, "hint": <bool>}

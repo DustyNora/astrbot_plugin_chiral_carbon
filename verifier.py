@@ -3,7 +3,7 @@
 与平台解耦：发送消息、踢人等平台操作通过构造时传入的回调函数完成，
 便于离线单元测试。
 
-流程（与参考项目 crystelf-plugin 的手性碳验证玩法一致）：
+流程：
 
     开始验证 → 尝试手性碳题目（API）→ 失败降级为数学题
     答对 → 通过；答错 → 减少剩余次数；次数用完 → 失败
@@ -18,6 +18,7 @@ import hashlib
 import os
 import random
 import re
+import secrets
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -97,6 +98,7 @@ class VerifySession:
     platform: str = ""
     is_test: bool = False  # 测试模式会话：不写统计、超时/失败不踢人
     button_selections: List[str] = field(default_factory=list)  # 按钮已选区域
+    button_token: str = field(default_factory=lambda: secrets.token_hex(16))  # 当前题目按钮令牌
     renew_count: int = 0  # 已换题次数
     sent_message_ids: List[str] = field(default_factory=list)  # 已发出的题目/反馈消息 ID（成功后撤回用）
     _capture_event_ids: set = field(default_factory=set)  # 已挂接捕获的事件（内部）
@@ -309,6 +311,8 @@ class Verifier:
         session.answer = question.regions
         session.region_count = len(question.regions)
         session.image_path = img_path
+        # 换题即换令牌：旧题目消息上的按钮随之失效，避免重复点击旧题。
+        session.button_token = secrets.token_hex(16)
         try:
             session.button_selections = []  # 换题后清空已选项
         except AttributeError:  # pragma: no cover

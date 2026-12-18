@@ -225,6 +225,7 @@ async def test_carbon_flow():
     check("手性碳验证", s.verify_type == "carbon")
     check("区域数量", s.region_count == 3)
     check("题目图片已保存", s.image_path and os.path.exists(s.image_path))
+    check("按钮令牌已生成", len(str(getattr(s, "button_token", ""))) == 32)
 
     # 简单模式：答对任意一个
     r = v.check_answer("123", "u3", "b")
@@ -263,6 +264,18 @@ async def test_carbon_flow():
     r = v.check_answer("123", "u5", "A B C")  # 空格分隔全答对
     check("困难模式空格分隔答对", r and r.passed)
     st.set_group_config("123", {"hardMode": False})
+
+    # 换题后令牌轮换，旧按钮失效
+    s_renew = await v.start_verify("123", "u7", "umo://y")
+    old_token = str(getattr(s_renew, "button_token", ""))
+    renew_result = await v.renew_question("123", "u7")
+    renewed = v.get_session("123", "u7")
+    check("换题成功", renew_result is not None and not renew_result.failed)
+    check(
+        "换题后按钮令牌轮换",
+        renewed is not None and str(getattr(renewed, "button_token", "")) != old_token,
+    )
+    await v.bypass("123", "u7")
 
     # 主人绕过记录
     await v.bypass("123", "u5")
@@ -855,12 +868,27 @@ async def test_group_permissions_and_switches():
     plugin.settings = settings
     plugin._config_obj = _FakeConfig()
     plugin._perm_warn_at = {}
+    plugin._button_notice_at = {}
     gate_storage = Storage(os.path.join(tmpdir, "gate_data"))
     plugin.storage = gate_storage
     plugin.verifier = mod.Verifier(gate_storage, settings, send_cb, kick_cb)
 
     check("默认群聊权限模式为 none", mod.DEFAULT_SETTINGS["groupPermissionMode"] == "none")
     check("默认群名单为空", mod.DEFAULT_SETTINGS["groupList"] == [])
+
+    class _ButtonEvent:
+        def get_sender_id(self):
+            return "button-sender"
+
+    check(
+        "按钮点击者解析",
+        plugin._button_sender_id(_ButtonEvent(), object()) == "button-sender",
+    )
+    check(
+        "失效按钮提示节流",
+        plugin._should_notify_button("g1", "u1", "token")
+        and not plugin._should_notify_button("g1", "u1", "token"),
+    )
 
     # 四种模式与完整 UMO / 裸群号 / group_openid 匹配（disabled=全局停用）
     check("none 模式允许任意群", plugin._group_permission_allowed("123", "any:GroupMessage:123"))
@@ -1030,6 +1058,115 @@ async def test_group_permissions_and_switches():
         and set(schema.get("groupPermissionMode", {}).get("options", []))
         == {"none", "whitelist", "blacklist", "disabled"}
         and schema.get("groupList", {}).get("_special") == "umo",
+    )
+
+    # 原生键盘发送（QQ 平台 permission.specify_user_ids）
+    import types as _types
+
+    class _KbStyle:
+        def __init__(self, value):
+            self.value = value
+
+    kb_rows = [
+        _types.SimpleNamespace(
+            buttons=[
+                _types.SimpleNamespace(
+                    id="chiral:answer:tokA:A",
+                    label="A",
+                    action=_types.SimpleNamespace(
+                        type="callback",
+                        data={
+                            "group_id": "10001",
+                            "user_id": "member-openid-1",
+                            "code": "A",
+                            "token": "tokA",
+                        },
+                    ),
+                    style=_KbStyle("primary"),
+                ),
+                _types.SimpleNamespace(
+                    id="chiral:ctrl:tokA:submit",
+                    label="✅ 提交",
+                    action=_types.SimpleNamespace(
+                        type="callback",
+                        data={
+                            "group_id": "10001",
+                            "user_id": "member-openid-1",
+                            "action": "submit",
+                            "token": "tokA",
+                        },
+                    ),
+                    style=_KbStyle("success"),
+                ),
+            ]
+        )
+    ]
+    kb = plugin._build_qq_native_keyboard(kb_rows, "member-openid-1")
+    kb_btns = kb["content"]["rows"][0]["buttons"] if kb else []
+    check(
+        "原生键盘仅允许被验证成员点击",
+        len(kb_btns) == 2
+        and all(
+            b["action"]["permission"]
+            == {"type": 0, "specify_user_ids": ["member-openid-1"]}
+            for b in kb_btns
+        ),
+    )
+    check(
+        "原生键盘样式映射 primary=3 / success=1",
+        len(kb_btns) == 2
+        and kb_btns[0]["render_data"]["style"] == 3
+        and kb_btns[1]["render_data"]["style"] == 1,
+    )
+    check(
+        "原生键盘回调数据为合法 JSON 并含 token/code",
+        len(kb_btns) == 2
+        and __import__("json").loads(kb_btns[0]["action"]["data"]).get("code") == "A"
+        and __import__("json").loads(kb_btns[0]["action"]["data"]).get("token") == "tokA",
+    )
+
+    class _KbHttp:
+        def __init__(self):
+            self.calls = []
+
+        async def request(self, route, retry_time=0, **kwargs):
+            self.calls.append((route, kwargs))
+            return {"id": "native-msg-1"}
+
+    kb_http = _KbHttp()
+    kb_bot = _types.SimpleNamespace(api=_types.SimpleNamespace(_http=kb_http))
+    native_id = await mod.send_group_markdown_keyboard(
+        kb_bot,
+        "group-openid-1",
+        "markdown-body",
+        kb,
+        msg_id="evt-msg-1",
+    )
+    check(
+        "原生键盘消息 POST /v2/groups/{group_openid}/messages 并返回消息 ID",
+        native_id == "native-msg-1"
+        and len(kb_http.calls) == 1
+        and kb_http.calls[0][0].method == "POST"
+        and "messages" in kb_http.calls[0][0].path
+        and kb_http.calls[0][1].get("json", {}).get("msg_type") == 2
+        and kb_http.calls[0][1].get("json", {}).get("markdown")
+        == {"content": "markdown-body"}
+        and kb_http.calls[0][1].get("json", {}).get("keyboard") == kb
+        and kb_http.calls[0][1].get("json", {}).get("msg_id") == "evt-msg-1",
+    )
+    check(
+        "原生键盘无 HTTP 客户端返回空串",
+        await mod.send_group_markdown_keyboard(
+            _types.SimpleNamespace(), "g", "x", kb
+        )
+        == "",
+    )
+    check(
+        "题目发送接入 QQ 原生键盘并保留组件回退",
+        "_send_qq_native_question" in _main_src
+        and "send_group_markdown_keyboard" in _main_src
+        and '"specify_user_ids"' in _main_src
+        and "回退为便携按钮组件" in _main_src,
     )
 
     await plugin.verifier.shutdown()
