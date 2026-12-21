@@ -435,20 +435,26 @@ function renderEnv(env) {
   el.envList.innerHTML = order
     .map((key) => {
       const meta = ENV_META[key] || { name: key, desc: "" };
-      const dep = env[key] || { ok: false, version: "" };
+      const dep = env[key] || { ok: false, installed: false, version: "", error: "" };
+      const broken = !dep.ok && !!dep.installed;
       const pill = dep.ok
         ? `<span class="pill pill-green">✅ 已安装</span>`
-        : `<span class="pill pill-orange">❌ 未安装</span>`;
+        : broken
+          ? `<span class="pill pill-orange" title="${esc(dep.error || "")}">⚠️ 导入异常</span>`
+          : `<span class="pill pill-orange">❌ 未安装</span>`;
       const ver = dep.version ? `<span class="env-ver">v${esc(dep.version)}</span>` : "";
+      const err = broken && dep.error
+        ? `<span class="env-error" title="${esc(dep.error)}">${esc(dep.error)}</span>`
+        : "";
       const canInstall = ["rdkit", "pillow"].includes(key);
       const installBtn = !dep.ok && canInstall
-        ? `<button class="btn btn-small btn-success-text" data-env-install="${key}">一键安装</button>`
+        ? `<button class="btn btn-small btn-success-text" data-env-install="${key}" data-env-force="${broken ? "1" : "0"}">${broken ? "修复重装" : "一键安装"}</button>`
         : "";
       return `
       <div class="env-row">
         <div class="env-info">
           <span class="env-name">${esc(meta.name)}</span>
-          <span class="env-desc">${esc(meta.desc)}</span>
+          <span class="env-desc">${esc(meta.desc)}</span>${err}
         </div>
         <div class="env-actions">${ver}${pill}${installBtn}</div>
       </div>`;
@@ -460,22 +466,27 @@ function renderEnv(env) {
   );
 }
 
-async function installEnv(pkg) {
+async function installEnv(pkg, force = false) {
   if (installing) return;
   installing = true;
-  setEnvStatus("安装中…（RDKit 较大，可能需要 1-3 分钟）", "pill-blue");
+  setEnvStatus(
+    force ? "修复重装中…（RDKit 较大，可能需要 1-3 分钟）" : "安装中…（RDKit 较大，可能需要 1-3 分钟）",
+    "pill-blue"
+  );
   const btn = el.envList.querySelector(`[data-env-install="${pkg}"]`);
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "安装中…";
+    btn.textContent = force ? "修复中…" : "安装中…";
   }
   try {
-    const result = await bridge.apiPost("env/install", { packages: [pkg] });
+    const result = await bridge.apiPost("env/install", { packages: [pkg], force });
     if (result?.ok) {
-      setCfgHint(`✅ ${pkg} 安装成功，本地题源已可用（无需重启）`, "ok");
+      setCfgHint(`✅ ${pkg} ${force ? "已修复" : "安装成功"}，本地题源已可用（无需重启）`, "ok");
+    } else if (result?.restart_required) {
+      setCfgHint(`⚠️ ${pkg} 已写入运行环境，但当前进程仍无法导入，请重启 AstrBot 后生效`, "err");
     } else {
       const out = String(result?.output || "").slice(-200);
-      setCfgHint(`❌ ${pkg} 安装失败：${out || "请查看 AstrBot 日志"}`, "err");
+      setCfgHint(`❌ ${pkg} ${force ? "修复" : "安装"}失败：${out || "请查看 AstrBot 日志"}`, "err");
     }
     renderEnv(result?.env);
   } catch (err) {
@@ -571,7 +582,7 @@ el.cfgSave.addEventListener("click", saveSettings);
 /* 环境卡片：一键安装（事件委托） */
 el.envList.addEventListener("click", (ev) => {
   const btn = ev.target.closest("[data-env-install]");
-  if (btn) installEnv(btn.dataset.envInstall);
+  if (btn) installEnv(btn.dataset.envInstall, btn.dataset.envForce === "1");
 });
 
 /* 会话取消 / 群开关（事件委托） */

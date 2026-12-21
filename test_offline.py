@@ -610,16 +610,52 @@ try:
     env = env_check.check_environment()
     check("环境检查返回 Python 版本", bool(env.get("python")))
     for dep in ("rdkit", "pillow", "aiohttp"):
-        check(f"环境检查包含 {dep}", isinstance(env.get(dep), dict) and "ok" in env[dep])
+        check(
+            f"环境检查包含 {dep}",
+            isinstance(env.get(dep), dict)
+            and all(k in env[dep] for k in ("ok", "installed", "version", "error")),
+        )
     check(
         "local_source_ready 与依赖一致",
         env["local_source_ready"] == (env["rdkit"]["ok"] and env["pillow"]["ok"]),
     )
+    # 模拟「已安装但导入失败」：应区别于未安装，并给出错误原因
+    orig_import_names = dict(env_check._IMPORT_NAMES)
+    try:
+        env_check._IMPORT_NAMES["rdkit"] = "__chiral_missing_module_for_test__"
+        broken_env = env_check.check_environment()
+        broken = broken_env["rdkit"]
+        check(
+            "RDKit 导入失败可区分并返回错误原因",
+            broken["ok"] is False
+            and bool(broken["error"])
+            and broken["installed"] == bool(env_check._package_version("rdkit")),
+        )
+        check("RDKit 导入失败时本地题源不可用", broken_env["local_source_ready"] is False)
+    finally:
+        env_check._IMPORT_NAMES.clear()
+        env_check._IMPORT_NAMES.update(orig_import_names)
+    # 模拟「已安装但关键子模块缺失」：顶层包可导入也应判为不可用
+    orig_extra = dict(env_check._EXTRA_MODULES)
+    try:
+        env_check._EXTRA_MODULES["rdkit"] = ("__chiral_missing_submodule_for_test__",)
+        broken_sub = env_check.check_environment()["rdkit"]
+        check(
+            "RDKit 子模块缺失可识别并标注模块名",
+            broken_sub["ok"] is False
+            and "__chiral_missing_submodule_for_test__" in broken_sub["error"],
+        )
+    finally:
+        env_check._EXTRA_MODULES.clear()
+        env_check._EXTRA_MODULES.update(orig_extra)
     # 白名单外的安装目标应被拒绝（不真正调用 pip）
     r = asyncio.run(env_check.install_packages(["curl", "http://evil"]))
     check("非法安装目标被拒绝", r["ok"] is False and r["installed"] == [])
+    check("拒绝结果包含重启提示字段", r.get("restart_required") is False)
     r2 = asyncio.run(env_check.install_packages([]))
     check("空安装目标被拒绝", r2["ok"] is False)
+    r3 = asyncio.run(env_check.install_packages(["curl"], force=True))
+    check("修复模式仍受白名单限制", r3["ok"] is False and r3["installed"] == [])
     # 延迟刷新函数存在且可调用
     check("localgen.refresh_dependencies 存在", callable(getattr(localgen, "refresh_dependencies", None)))
 except ImportError as e:
@@ -1035,16 +1071,24 @@ async def test_group_permissions_and_switches():
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "views", "dashboard", "index.html"),
         encoding="utf-8",
     ).read()
+    app_src = open(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "views", "dashboard", "app.js"),
+        encoding="utf-8",
+    ).read()
     check(
         "WebUI 提供权限模式与分群添加",
         "cfg-groupPermissionMode" in html_src
         and 'value="disabled"' in html_src
         and "cfg-enabled" not in html_src
         and html_src.count("群聊权限模式") == 1
-        and 'bridge.apiPost("group/config"' in open(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "views", "dashboard", "app.js"),
-            encoding="utf-8",
-        ).read(),
+        and 'bridge.apiPost("group/config"' in app_src,
+    )
+    check(
+        "WebUI 区分未安装与导入异常并提供修复入口",
+        "⚠️ 导入异常" in app_src
+        and "修复重装" in app_src
+        and "restart_required" in app_src
+        and 'data-env-force="${broken ? "1" : "0"}"' in app_src,
     )
     schema = __import__("json").load(
         open(

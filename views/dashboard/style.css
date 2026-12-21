@@ -874,6 +874,14 @@ html[data-theme="dark"] .blob {
   white-space: nowrap;
 }
 
+.env-error {
+  font-size: 11px;
+  color: var(--orange);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .env-actions {
   display: flex;
   align-items: center;

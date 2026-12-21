@@ -82,7 +82,7 @@ except ImportError:  # pragma: no cover
 
 # 插件名与版本（用于 Web API 路由前缀与监控面板展示）
 PLUGIN_NAME = "astrbot_plugin_chiral_carbon"
-PLUGIN_VERSION = "0.1.2"
+PLUGIN_VERSION = "0.1.3"
 
 # 插件数据目录（遵循 AstrBot 规范：持久化数据存于 data 目录）
 PLUGIN_DATA_DIR = os.path.join("data", "plugin_data", PLUGIN_NAME)
@@ -217,12 +217,21 @@ class ChiralCarbonVerification(Star):
 
         # 启动时输出环境检查结果（本地题源可用性一目了然）
         env = env_check.check_environment()
+
+        def _dep_text(key: str) -> str:
+            dep = env.get(key, {})
+            if dep.get("ok"):
+                return "✅ " + str(dep.get("version", ""))
+            if dep.get("installed"):
+                return f"⚠️ 已安装但导入失败：{dep.get('error', '')}"
+            return "❌ 未安装"
+
         logger.info(
             "[chiral] 环境检查：Python %s | rdkit=%s pillow=%s aiohttp=%s | 本地题源=%s",
             env.get("python", "?"),
-            "✅ " + env["rdkit"]["version"] if env["rdkit"]["ok"] else "❌ 未安装",
-            "✅ " + env["pillow"]["version"] if env["pillow"]["ok"] else "❌ 未安装",
-            "✅" if env["aiohttp"]["ok"] else "❌",
+            _dep_text("rdkit"),
+            _dep_text("pillow"),
+            _dep_text("aiohttp"),
             "可用" if env["local_source_ready"] else "不可用（题源将降级，可在 WebUI 一键安装）",
         )
 
@@ -515,7 +524,8 @@ class ChiralCarbonVerification(Star):
         packages = payload.get("packages")
         if not isinstance(packages, list) or not packages:
             packages = ["rdkit", "pillow"]
-        result = await env_check.install_packages(packages)
+        force = bool(payload.get("force", False))
+        result = await env_check.install_packages(packages, force=force)
         if result.get("ok"):
             logger.info("[chiral] WebUI 快捷安装依赖成功：%s", ",".join(result["installed"]))
         else:

@@ -32,19 +32,22 @@ try:
 except Exception:  # pragma: no cover
     _HAS_PIL = False
 
+_RDKIT_IMPORT_ERROR = ""
 try:
     from rdkit import Chem
     from rdkit.Chem import AllChem
     from rdkit.Chem.Draw import rdMolDraw2D
 
     _HAS_RDKIT = True
-except Exception:  # pragma: no cover
+except Exception as _rdkit_err:  # pragma: no cover
     _HAS_RDKIT = False
+    _RDKIT_IMPORT_ERROR = f"{type(_rdkit_err).__name__}: {_rdkit_err}"
 
 
 def refresh_dependencies() -> None:
     """重新尝试导入 rdkit / PIL（WebUI 快捷安装完成后调用，无需重启插件）。"""
-    global _HAS_PIL, _HAS_RDKIT, Image, ImageDraw, ImageFont, Chem, AllChem, rdMolDraw2D
+    global _HAS_PIL, _HAS_RDKIT, _RDKIT_IMPORT_ERROR
+    global Image, ImageDraw, ImageFont, Chem, AllChem, rdMolDraw2D
     if not _HAS_PIL:
         try:
             from PIL import Image, ImageDraw, ImageFont  # noqa: F401
@@ -59,8 +62,9 @@ def refresh_dependencies() -> None:
             from rdkit.Chem.Draw import rdMolDraw2D  # noqa: F401
 
             _HAS_RDKIT = True
-        except Exception:
-            pass
+            _RDKIT_IMPORT_ERROR = ""
+        except Exception as e:
+            _RDKIT_IMPORT_ERROR = f"{type(e).__name__}: {e}"
 
 try:  # 插件包内使用相对导入；独立测试脚本回退为直接导入
     from .carbon_api import CarbonQuestion
@@ -306,9 +310,15 @@ def generate_local_question(
     if not (_HAS_RDKIT and _HAS_PIL):
         refresh_dependencies()  # 可能刚通过 WebUI 安装了依赖
     if not (_HAS_RDKIT and _HAS_PIL):
+        missing = []
+        if not _HAS_RDKIT:
+            missing.append("rdkit" + (f"（{_RDKIT_IMPORT_ERROR}）" if _RDKIT_IMPORT_ERROR else ""))
+        if not _HAS_PIL:
+            missing.append("pillow")
         logger.warning(
-            "[chiral] 本地题源不可用：缺少 rdkit / pillow，"
-            "请在 AstrBot 运行环境安装（WebUI 操作台可一键安装）"
+            "[chiral] 本地题源不可用：缺少 %s，"
+            "请在 AstrBot 运行环境安装（WebUI 操作台可一键安装）",
+            "、".join(missing),
         )
         return None
 
